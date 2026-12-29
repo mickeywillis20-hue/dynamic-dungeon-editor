@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b2a5e"/>
+      <stop offset="0.55" stop-color="#c8612c"/>
+      <stop offset="1" stop-color="#ffb347"/>
+    </linearGradient>
+    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d9c9b4"/>
+      <stop offset="1" stop-color="#7b6a5a"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="url(#sky)"/>
+  <circle cx="47" cy="21" r="7" fill="#ffe08a"/>
+  <path d="M8 52 L22 34 L28 42 L36 30 L56 52 Z" fill="#232c3f"/>
+  <rect x="20" y="34" width="12" height="18" fill="url(#stone)"/>
+  <rect x="30" y="38" width="16" height="14" fill="url(#stone)"/>
+  <path d="M19 34 h3 v-3 h2 v3 h2 v-3 h2 v3 h3 v3 h-12 z" fill="#e8dccb"/>
+  <path d="M38 38 h3 v-3 h2 v3 h3 v3 h-8 z" fill="#e8dccb"/>
+  <rect x="24" y="41" width="4" height="7" rx="2" fill="#3a2414"/>
+  <rect x="35" y="43" width="3" height="5" rx="1.5" fill="#ffb347"/>
+  <path d="M14 52 Q26 46 38 52 Q50 56 58 52 L58 60 L8 60 Z" fill="#14313a"/>
+  <path d="M26 52 q5 -2 10 0" stroke="#ffb347" stroke-width="1.4" fill="none" opacity=".8"/>
+</svg>
