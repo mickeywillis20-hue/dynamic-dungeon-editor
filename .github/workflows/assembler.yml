@@ -2,7 +2,9 @@ name: Assembler et publier
 
 on:
   push:
-    paths: ['.github/workflows/assembler.yml']
+    paths:
+      - '.github/workflows/assembler.yml'
+      - 'iconb64/**'
   workflow_dispatch:
 
 permissions:
@@ -11,8 +13,8 @@ permissions:
   id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: true
+  group: assembler
+  cancel-in-progress: false
 
 jobs:
   assembler:
@@ -27,15 +29,25 @@ jobs:
         run: |
           set -e
           cat parts/main.*.txt > js/main.js
+          python3 - <<'PY'
+          import json, os
+          p = 'iconb64/fixes.json'
+          if os.path.exists(p):
+              for f in json.load(open(p)):
+                  fp = 'iconb64/' + f['file']
+                  s = open(fp).read().replace('\n', '').replace('\r', '')
+                  assert s[f['pos']] == f['old'], (f, s[f['pos']])
+                  s = s[:f['pos']] + f['new'] + s[f['pos'] + len(f['old']):]
+                  open(fp, 'w').write(s)
+          print('corrections appliquees')
+          PY
           mkdir -p icons
-          if [ -d iconb64 ]; then
-            for f in iconb64/*.0; do
-              [ -e "$f" ] || continue
-              base=${f%.0}
-              name=$(basename "$base" .b64)
-              cat "$base".* | base64 -d > "icons/$name.png"
-            done
-          fi
+          for f in iconb64/*.0; do
+            [ -e "$f" ] || continue
+            base=${f%.0}
+            name=$(basename "$base" .b64)
+            cat "$base".* | base64 -d > "icons/$name.png"
+          done
           rm -rf parts iconb64
           ls -la icons js
           git config user.name "github-actions[bot]"
