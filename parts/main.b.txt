@@ -1,0 +1,245 @@
+    terrainMesh.geometry.dispose();
+    terrainMesh.material.dispose();
+  }
+  const geo = new THREE.PlaneGeometry(WORLD, WORLD, seg, seg);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  const n = seg + 1;
+  const H = new Float32Array(n * n);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i);
+    const h = terrainHeight(x, z);
+    H[i] = h;
+    pos.setY(i, h);
+  }
+  geo.computeVertexNormals();
+  const colors = new Float32Array(pos.count * 3);
+  const cGrassA = new THREE.Color('#4d6b2c'), cGrassB = new THREE.Color('#7d8f3c');
+  const cDirt = new THREE.Color('#a07c55'), cSand = new THREE.Color('#cdb282'), cRock = new THREE.Color('#948d82');
+  const cMud = new THREE.Color('#3e4a40'), cAutumn = new THREE.Color('#8e7a34');
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), h = H[i];
+    const ix = i % n, iz = Math.floor(i / n);
+    const hx = (H[Math.min(n * n - 1, i + 1)] - H[Math.max(0, i - 1)]) / (WORLD / seg) * 1.0;
+    const hz = (H[Math.min(n * n - 1, i + n)] - H[Math.max(0, i - n)]) / (WORLD / seg) * 1.0;
+    const slope = Math.min(1, Math.hypot(ix > 0 && ix < seg ? hx : 0, iz > 0 && iz < seg ? hz : 0));
+    const info = pathInfo(x, z);
+    const g = smoothstep(0.25, 0.75, (Math.sin(x * 0.05) * Math.cos(z * 0.043) + 1) * 0.5);
+    _c.copy(cGrassA).lerp(cGrassB, g);
+    // taches dorées d'automne
+    const au = smoothstep(0.62, 0.8, Math.sin(x * 0.11 + 1.3) * Math.sin(z * 0.09 - 0.4) * 0.5 + 0.5);
+    _c.lerp(cAutumn, au * 0.35);
+    // chemin de terre
+    const p = 1 - smoothstep(1.8, 4.0, info.dist);
+    _c.lerp(cDirt, p * 0.92);
+    // sable au bord de l'eau
+    const sand = 1 - smoothstep(WATER_Y + 0.15, WATER_Y + 1.3, h);
+    _c.lerp(cSand, sand * 0.85);
+    // fond de la lagune
+    const mud = 1 - smoothstep(WATER_Y - 1.6, WATER_Y - 0.1, h);
+    _c.lerp(cMud, mud * 0.9);
+    // pentes rocheuses
+    _c.lerp(cRock, smoothstep(0.55, 0.95, slope) * 0.8);
+    colors[i * 3] = _c.r; colors[i * 3 + 1] = _c.g; colors[i * 3 + 2] = _c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('uv2', geo.attributes.uv.clone());
+  const mat = new THREE.MeshStandardMaterial({
+    vertexColors: true, map: tex.ground.map, normalMap: tex.ground.normalMap,
+    roughness: 0.95, metalness: 0.0, normalScale: new THREE.Vector2(0.8, 0.8)
+  });
+  terrainMesh = new THREE.Mesh(geo, mat);
+  terrainMesh.receiveShadow = true;
+  scene.add(terrainMesh);
+}
+
+// ------------------------------------------------------------------ Lagune : eau + réflexion planaire
+const WATER_VERT = /* glsl */`
+  uniform mat4 textureMatrix;
+  varying vec3 vWorld; varying vec4 vRefl;
+  void main(){
+    vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz;
+    vRefl = textureMatrix * wp;
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }`;
+const WATER_FRAG = /* glsl */`
+  uniform sampler2D tReflection; uniform sampler2D tNormal;
+  uniform float time; uniform float useReflection; uniform vec3 sunDir;
+  varying vec3 vWorld; varying vec4 vRefl;
+  void main(){
+    vec2 wuv = vWorld.xz * 0.045;
+    vec3 n1 = texture2D(tNormal, wuv + vec2(time * 0.017, time * 0.012)).xyz * 2.0 - 1.0;
+    vec3 n2 = texture2D(tNormal, wuv * 2.4 - vec2(time * 0.029, time * 0.008)).xyz * 2.0 - 1.0;
+    vec3 N = normalize(vec3((n1.x * 0.6 + n2.x * 0.45) * 0.36, 1.0, (n1.y * 0.6 + n2.y * 0.45) * 0.36));
+    vec3 V = normalize(cameraPosition - vWorld);
+    vec3 R = reflect(-V, N);
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    fres = clamp(0.05 + 0.95 * fres, 0.0, 1.0);
+    vec3 refl;
+    if (useReflection > 0.5) {
+      vec4 rc = vRefl;
+      vec2 off = (n1.xy * 0.7 + n2.xy * 0.5) * 0.024 * rc.w;
+      vec4 rc2 = rc; rc.xy += off; rc2.xy += off * 0.4;
+      refl = 0.5 * (texture2DProj(tReflection, rc).rgb + texture2DProj(tReflection, rc2).rgb);
+    } else {
+      vec3 sky = mix(vec3(0.95, 0.42, 0.18), vec3(0.08, 0.16, 0.38), pow(clamp(R.y, 0.0, 1.0), 0.5));
+      sky += vec3(1.2, 0.62, 0.3) * pow(max(dot(R, sunDir), 0.0), 30.0);
+      refl = sky;
+    }
+    vec3 deep = vec3(0.018, 0.085, 0.095);
+    vec3 col = mix(deep, refl * 0.82, fres);
+    // reflet spéculaire du soleil
+    float spec = pow(max(dot(R, normalize(sunDir)), 0.0), 220.0) * 5.0;
+    col += vec3(1.0, 0.72, 0.4) * spec;
+    gl_FragColor = vec4(col, 1.0);
+  }`;
+
+function buildWater() {
+  const geo = new THREE.CircleGeometry(1, 56);
+  geo.rotateX(-Math.PI / 2);
+  waterMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tReflection: { value: null }, tNormal: { value: tex.waterNormal }, textureMatrix: { value: reflTexMatrix },
+      time: { value: 0 }, useReflection: { value: 0 }, sunDir: { value: SUN_DIR.clone() }
+    },
+    vertexShader: WATER_VERT, fragmentShader: WATER_FRAG
+  });
+  waterMesh = new THREE.Mesh(geo, waterMat);
+  waterMesh.scale.set(LAGOON.rx * 1.09, 1, LAGOON.rz * 1.09);
+  waterMesh.position.set(LAGOON.x, WATER_Y, LAGOON.z);
+  scene.add(waterMesh);
+}
+
+const _v1 = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _q1 = new THREE.Quaternion();
+const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
+const clipAboveWater = new THREE.Plane(new THREE.Vector3(0, 1, 0), -WATER_Y - 0.02);
+
+function renderReflection() {
+  if (!Q.reflection || !reflectionRT) return;
+  // caméra miroir : symétrique par rapport au plan d'eau
+  camera.getWorldPosition(_v1);
+  camera.getWorldDirection(_v2);
+  reflectionCam.position.set(_v1.x, 2 * WATER_Y - _v1.y, _v1.z);
+  reflectionCam.up.set(0, -1, 0);
+  _v3.copy(_v2); _v3.y = -_v3.y;
+  reflectionCam.lookAt(_v1.x + _v3.x, (2 * WATER_Y - _v1.y) + _v3.y, _v1.z + _v3.z);
+  reflectionCam.projectionMatrix.copy(camera.projectionMatrix);
+  reflectionCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse);
+  reflectionCam.updateMatrixWorld(true);
+  reflTexMatrix.copy(BIAS).multiply(reflectionCam.projectionMatrix).multiply(reflectionCam.matrixWorldInverse);
+
+  waterMesh.visible = false;
+  const prevShadow = renderer.shadowMap.autoUpdate;
+  renderer.shadowMap.autoUpdate = false;
+  renderer.clippingPlanes = [clipAboveWater];
+  renderer.setRenderTarget(reflectionRT);
+  renderer.clear();
+  renderer.render(scene, reflectionCam);
+  renderer.clippingPlanes = [];
+  renderer.shadowMap.autoUpdate = prevShadow;
+  waterMesh.visible = true;
+  renderer.setRenderTarget(null);
+}
+
+// ------------------------------------------------------------------ Éléments de la carte
+function makeGroupFor(type) {
+  const m = M;
+  const g = createItem(type, m);
+  // identifiant unique pour la variété (couleur des arbres, ailes des dragons…)
+  g.userData.isItem = true;
+  return g;
+}
+
+function addItem(type, x, z, y = 0, rotY = 0, scale = 1, id = null, silent = false) {
+  if (!ITEM_TYPES[type]) return null;
+  const g = makeGroupFor(type);
+  const entry = { id: id || ('i' + (itemSeq++)), type, x, z, y, rotY, scale, group: g, beams: [] };
+  g.userData.entry = entry;
+  scene.add(g);
+  items.push(entry);
+  applyTransform(entry);
+  buildBeams(entry);
+  if (!silent) { autosave(); }
+  return entry;
+}
+
+function removeItem(entry) {
+  if (!entry) return;
+  dropBeams(entry);
+  scene.remove(entry.group);
+  entry.group.traverse(o => { if (o.isMesh) { /* géométries partagées : on ne les libère pas */ } });
+  items = items.filter(e => e !== entry);
+  if (selectedId === entry.id) selectItem(null);
+  autosave();
+}
+
+function applyTransform(entry) {
+  const e = entry;
+  const gy = terrainHeight(e.x, e.z);
+  e.group.position.set(e.x, gy + e.y, e.z);
+  e.group.rotation.y = e.rotY;
+  e.group.scale.setScalar(e.scale);
+  e.group.userData.groundY = gy;
+}
+
+function updateSelectionRing() {
+  const entry = items.find(e => e.id === selectedId);
+  if (!entry || mode !== 'editor') { selectionRing.visible = false; return; }
+  selectionRing.visible = true;
+  const gy = terrainHeight(entry.x, entry.z);
+  const r = (ITEM_TYPES[entry.type].radius + 0.35) * entry.scale;
+  selectionRing.position.set(entry.x, gy + entry.y + 0.14, entry.z);
+  selectionRing.scale.set(r, r, r);
+}
+
+// --- Faisceaux volumétriques (soleil à travers les vitraux + phares) ---
+let beamGeo = null;
+function getBeamGeo() {
+  if (!beamGeo) {
+    beamGeo = new THREE.CylinderGeometry(0.55, 1.0, 1, 18, 1, true);
+    beamGeo.translate(0, -0.5, 0);
+  }
+  return beamGeo;
+}
+
+function buildBeams(entry) {
+  const defs = entry.group.userData.beamDefs;
+  if (!defs) return;
+  for (const def of defs) {
+    if (def.kind === 'sun') {
+      const mat = M.beam(def.color, def.intensity);
+      const mesh = new THREE.Mesh(getBeamGeo(), mat);
+      mesh.scale.set(def.radiusBottom, def.length, def.radiusBottom);
+      mesh.frustumCulled = false;
+      const pivot = new THREE.Group();
+      pivot.add(mesh);
+      pivot.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), _v3.copy(SUN_DIR).negate().clone());
+      const beam = { kind: 'sun', def, pivot, meshes: [mesh], mats: [mat] };
+      scene.add(pivot);
+      entry.beams.push(beam);
+      beamsAll.push(beam);
+    } else if (def.kind === 'lighthouse') {
+      const mats = [M.beam(def.color, def.intensity), M.beam(def.color, def.intensity * 0.8)];
+      const pivot = new THREE.Group();
+      const meshes = [];
+      for (let k = 0; k < 2; k++) {
+        const mesh = new THREE.Mesh(getBeamGeo(), mats[k]);
+        mesh.scale.set(def.radiusBottom, def.length, def.radiusBottom);
+        mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), new THREE.Vector3(k === 0 ? 1 : -1, -0.045, 0).normalize());
+        mesh.frustumCulled = false;
+        pivot.add(mesh);
+        meshes.push(mesh);
+      }
+      const beam = { kind: 'lighthouse', def, pivot, meshes, mats, spin: 0 };
+      scene.add(pivot);
+      entry.beams.push(beam);
+      beamsAll.push(beam);
+    }
+  }
+}
+
+function dropBeams(entry) {
+  for (const b of entry.beams) {
+    scene.remove(b.pivot);
+    for (const m of b.mats) m.dispose();
