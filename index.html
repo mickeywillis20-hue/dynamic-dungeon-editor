@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1c130f">
+  <meta name="description" content="Dynamic Dungeon Editor : un donjon 3D à explorer et à éditer au doigt, sur une carte médiévale-fantasy avec château, forêt, dragons et lagune.">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Donjon 3D">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Dynamic Dungeon Editor · outils maison de Julu</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="importmap">
+    { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+  </script>
+</head>
+<body>
+  <div id="scene"></div>
+
+  <!-- Barre du haut -->
+  <div id="hud">
+    <button id="btn-mode" class="hud-btn primary" type="button">✏️ Éditeur</button>
+    <div class="hud-spacer"></div>
+    <label class="hud-quality" for="sel-quality">
+      <span class="sr">Qualité</span>
+      <select id="sel-quality" aria-label="Qualité graphique">
+        <option value="auto">Auto</option>
+        <option value="bas">Bas</option>
+        <option value="moyen">Moyen</option>
+        <option value="haut">Haut</option>
+      </select>
+    </label>
+    <button id="btn-help" class="hud-btn" type="button" aria-label="Aide">?</button>
+  </div>
+
+  <div id="hint"></div>
+
+  <!-- Joystick (mode jeu) -->
+  <div id="joy" aria-label="Joystick de déplacement">
+    <div id="joy-knob"></div>
+  </div>
+
+  <!-- Interface de l'éditeur -->
+  <div id="editor-ui" class="hidden-ui">
+    <div id="sel-panel" class="hidden">
+      <div class="sel-head">
+        <span id="sel-name">Élément</span>
+        <div class="sel-actions">
+          <button id="btn-center" type="button" title="Recentrer la caméra">🎯</button>
+          <button id="btn-del" type="button" class="danger" title="Supprimer">🗑️</button>
+          <button id="btn-desel" type="button" title="Désélectionner">✕</button>
+        </div>
+      </div>
+      <label class="slider-row">
+        <span class="sl-label">Rotation</span>
+        <input id="s-rot" type="range" min="-180" max="180" step="5" value="0">
+        <span id="v-rot" class="sl-val">0°</span>
+      </label>
+      <label class="slider-row">
+        <span class="sl-label">Hauteur</span>
+        <input id="s-height" type="range" min="-20" max="120" step="2" value="0">
+        <span id="v-height" class="sl-val">0.0 m</span>
+      </label>
+      <label class="slider-row">
+        <span class="sl-label">Échelle</span>
+        <input id="s-scale" type="range" min="30" max="300" step="5" value="100">
+        <span id="v-scale" class="sl-val">×1.00</span>
+      </label>
+    </div>
+
+    <div id="palette-wrap">
+      <div class="pal-title">Ajouter un élément</div>
+      <div id="palette"></div>
+    </div>
+
+    <div id="ed-bar">
+      <span id="ed-status">Les modifications sont sauvegardées sur ce téléphone</span>
+      <div class="ed-bar-btns">
+        <button id="btn-save" type="button">💾 Sauvegarder</button>
+        <button id="btn-reset" type="button">↺ Carte de départ</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Aide -->
+  <div id="help" class="overlay hidden">
+    <div class="help-card">
+      <div class="help-head">
+        <h1>Dynamic Dungeon Editor</h1>
+        <button id="help-close" type="button" aria-label="Fermer">✕</button>
+      </div>
+      <p class="help-intro">Promène ton chevalier sur le chemin forestier jusqu'au château. Puis passe en <b>mode Éditeur</b> pour déplacer librement chaque élément : arbres, rochers, murs, tours, vitraux, phares, dragons…</p>
+
+      <h2>🎮 Mode jeu</h2>
+      <ul class="help-list">
+        <li><b>Joystick</b> en bas à gauche pour marcher (ou ZQSD / WASD au clavier).</li>
+        <li><b>Glisse ton doigt</b> sur l'écran pour tourner la caméra ; deux doigts pour zoomer.</li>
+        <li>Ta poussière et tes feuilles volent plus fort quand tu accélères ou que tu freines.</li>
+      </ul>
+
+      <h2>✏️ Mode Éditeur</h2>
+      <ul class="help-list">
+        <li>Touche <b>Éditeur</b> en haut. Touche un élément pour le sélectionner (un anneau vert l'entoure).</li>
+        <li><b>Glisse l'élément au doigt</b> pour le déplacer sur le terrain.</li>
+        <li>Les curseurs <b>Rotation</b>, <b>Hauteur</b> et <b>Échelle</b> règlent l'élément choisi.</li>
+        <li><b>Palette du bas</b> : touche un type pour l'ajouter devant la caméra, puis déplace-le.</li>
+        <li>🗑️ supprime l'élément. <b>Glisse le fond</b> pour tourner la caméra, deux doigts pour zoomer.</li>
+        <li>Tout est sauvegardé tout seul sur ce téléphone. <b>💾 Sauvegarder</b> force la sauvegarde.</li>
+      </ul>
+
+      <h2>✨ Les 12 effets graphiques</h2>
+      <p class="help-note">Qualité actuelle : <b id="q-current">—</b>. Les 12 effets sont tous actifs en qualité <b>Haut</b>.</p>
+      <ul id="effects-list" class="effects-list"></ul>
+
+      <p class="help-foot">Aucune inscription, aucune installation, aucune donnée ne quitte ton téléphone.</p>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+
+  <div id="loading">
+    <div class="loading-box">
+      <div class="loading-logo">🏰</div>
+      <div class="loading-title">Dynamic Dungeon Editor</div>
+      <div id="loading-text">Chargement…</div>
+    </div>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", function () {
+        navigator.serviceWorker.register("./sw.js").catch(function () {});
+      });
+    }
+  </script>
+</body>
+</html>
