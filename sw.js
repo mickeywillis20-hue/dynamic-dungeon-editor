@@ -11,6 +11,7 @@ const ASSETS = [
   "./js/terrain.js",
   "./js/textures.js",
   "./js/builders.js",
+  "./js/items.js",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icons/icon-192.png",

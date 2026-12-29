@@ -1,23 +1,22 @@
-// Catalogue des éléments de la carte : chaque type est construit en géométries simples,
-// avec des matériaux PBR (normales, rugosité, AO) et des shaders pour le verre et les faisceaux.
+// Catalogue des éléments de la carte : matériaux PBR (normales, rugosité, AO) et shaders (verre, faisceaux).
 import * as THREE from 'three';
 import { SUN_DIR } from './textures.js';
-import { valueNoise, mulberry32 } from './noise.js';
+import { valueNoise } from './noise.js';
 
 export const ITEM_TYPES = {
-  arbre:    { label: 'Arbre',    emoji: '🌳', radius: 1.9,  hover: 0.0 },
-  sapin:    { label: 'Sapin',    emoji: '🌲', radius: 1.7,  hover: 0.0 },
-  rocher:   { label: 'Rocher',   emoji: '🪨', radius: 1.7,  hover: 0.0 },
-  buisson:  { label: 'Buisson',  emoji: '🌿', radius: 0.9,  hover: 0.0 },
-  mur:      { label: 'Mur',      emoji: '🧱', radius: 3.4,  hover: 0.0 },
-  tour:     { label: 'Tour',     emoji: '🗼', radius: 2.9,  hover: 0.0 },
-  donjon:   { label: 'Donjon',   emoji: '🏰', radius: 7.0,  hover: 0.0 },
-  portail:  { label: 'Portail',  emoji: '🚪', radius: 3.8,  hover: 0.0 },
-  vitrail:  { label: 'Vitrail',  emoji: '🪟', radius: 2.6,  hover: 0.0 },
-  phare:    { label: 'Phare',    emoji: '🗼', radius: 2.4,  hover: 0.0 },
-  dragon:   { label: 'Dragon',   emoji: '🐉', radius: 2.8,  hover: 0.0 },
-  lanterne: { label: 'Lanterne', emoji: '🏮', radius: 0.8,  hover: 0.0 },
-  statue:   { label: 'Statue',   emoji: '🗿', radius: 1.2,  hover: 0.0 },
+  arbre:    { label: 'Arbre',    emoji: '🌳', radius: 1.9 },
+  sapin:    { label: 'Sapin',    emoji: '🌲', radius: 1.7 },
+  rocher:   { label: 'Rocher',   emoji: '🪨', radius: 1.7 },
+  buisson:  { label: 'Buisson',  emoji: '🌿', radius: 0.9 },
+  mur:      { label: 'Mur',      emoji: '🧱', radius: 3.4 },
+  tour:     { label: 'Tour',     emoji: '🗼', radius: 2.9 },
+  donjon:   { label: 'Donjon',   emoji: '🏰', radius: 7.0 },
+  portail:  { label: 'Portail',  emoji: '🚪', radius: 3.8 },
+  vitrail:  { label: 'Vitrail',  emoji: '🪟', radius: 2.6 },
+  phare:    { label: 'Phare',    emoji: '🗼', radius: 2.4 },
+  dragon:   { label: 'Dragon',   emoji: '🐉', radius: 2.8 },
+  lanterne: { label: 'Lanterne', emoji: '🏮', radius: 0.8 },
+  statue:   { label: 'Statue',   emoji: '🗿', radius: 1.2 },
 };
 
 export const GLASS_SHADER = {
@@ -139,9 +138,9 @@ export function createMaterials(tex) {
 }
 
 const GEO = {};
-function geo(key, make) { return GEO[key] || (GEO[key] = make()); }
+export function geo(key, make) { return GEO[key] || (GEO[key] = make()); }
 
-function add(parent, geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
+export function add(parent, geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1) {
   const m = new THREE.Mesh(geometry, material);
   m.position.set(x, y, z); m.rotation.set(rx, ry, rz); m.scale.set(sx, sy, sz);
   m.castShadow = true; m.receiveShadow = true;
@@ -150,7 +149,7 @@ function add(parent, geometry, material, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz
 }
 
 // Rocher déformé par du bruit
-function rockGeometry(seed, detail) {
+export function rockGeometry(seed, detail) {
   const g = new THREE.IcosahedronGeometry(1.35, detail);
   const p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
@@ -163,4 +162,4 @@ function rockGeometry(seed, detail) {
   return g;
 }
 
-function addBeamDefs(group, defs) { group.userData.beamDefs = defs; }
+export function addBeamDefs(group, defs) { group.userData.beamDefs = defs; }
