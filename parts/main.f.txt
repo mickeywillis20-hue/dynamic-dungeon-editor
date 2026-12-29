@@ -1,0 +1,237 @@
+  const entry = items.find(e => e.id === id);
+  if (ui.selPanel) {
+    if (entry) {
+      ui.selPanel.classList.remove('hidden');
+      ui.selName.textContent = ITEM_TYPES[entry.type].emoji + ' ' + ITEM_TYPES[entry.type].label;
+      syncPanelFromEntry(entry);
+    } else {
+      ui.selPanel.classList.add('hidden');
+    }
+  }
+  updateSelectionRing();
+}
+
+function syncPanelFromEntry(entry) {
+  if (!entry) return;
+  const rotDeg = Math.round(entry.rotY * 180 / Math.PI);
+  ui.sRot.value = rotDeg;
+  ui.vRot.textContent = rotDeg + '°';
+  ui.sHeight.value = Math.round(entry.y * 10);
+  ui.vHeight.textContent = entry.y.toFixed(1) + ' m';
+  ui.sScale.value = Math.round(entry.scale * 100);
+  ui.vScale.textContent = '×' + entry.scale.toFixed(2);
+}
+
+function applyPanelToEntry() {
+  const entry = items.find(e => e.id === selectedId);
+  if (!entry) return;
+  entry.rotY = (+ui.sRot.value) * Math.PI / 180;
+  entry.y = (+ui.sHeight.value) / 10;
+  entry.scale = clamp((+ui.sScale.value) / 100, 0.3, 4);
+  applyTransform(entry);
+  ui.vRot.textContent = Math.round(entry.rotY * 180 / Math.PI) + '°';
+  ui.vHeight.textContent = entry.y.toFixed(1) + ' m';
+  ui.vScale.textContent = '×' + entry.scale.toFixed(2);
+  updateSelectionRing();
+  autosave();
+}
+
+function addNewItem(type) {
+  if (mode !== 'editor') setMode('editor');
+  // place l'élément devant la caméra, sur le terrain
+  const st = cameraState;
+  const cy = st.yaw;
+  const baseX = st.focus.x - Math.sin(cy) * 7, baseZ = st.focus.z - Math.cos(cy) * 7;
+  let x = baseX, z = baseZ;
+  if (inLagoon(x, z)) { x = st.focus.x; z = st.focus.z; }
+  const entry = addItem(type, clamp(x, -104, 104), clamp(z, -106, 104), 0, 0, 1);
+  if (entry) {
+    selectItem(entry.id);
+    toast(ITEM_TYPES[type].emoji + ' ' + ITEM_TYPES[type].label + ' ajouté. Glisse-le où tu veux.');
+    saveNow();
+  }
+}
+
+function deleteSelected() {
+  const entry = items.find(e => e.id === selectedId);
+  if (!entry) return;
+  removeItem(entry);
+  selectedId = null;
+  selectItem(null);
+  toast('Élément supprimé.');
+}
+
+function resetMap() {
+  if (!confirm('Remettre la carte de départ ? Ta carte actuelle sera effacée.')) return;
+  for (const e of [...items]) { dropBeams(e); scene.remove(e.group); }
+  items = [];
+  selectedId = null;
+  const data = defaultMap();
+  for (const it of data) addItem(it.type, it.x, it.z, it.y, it.rotY, it.scale, null, true);
+  saveNow();
+  selectItem(null);
+  character.position.copy(charState.start);
+  charState.pos.copy(charState.start);
+  cameraState.yaw = 0;
+  toast('Carte de départ restaurée.');
+}
+
+// ------------------------------------------------------------------ Mode jeu / éditeur
+function setMode(m) {
+  mode = m;
+  document.body.classList.toggle('mode-editor', m === 'editor');
+  ui.btnMode.textContent = m === 'editor' ? '🎮 Jouer' : '✏️ Éditeur';
+  ui.btnMode.classList.toggle('editing', m === 'editor');
+  if (m === 'editor') {
+    if (!selectedId) { cameraState.focus.set(charState.pos.x, charState.pos.y, charState.pos.z); }
+    ui.hint.textContent = 'Touche un élément pour le choisir, puis glisse-le au doigt.';
+  } else {
+    selectItem(null);
+    ui.joy.classList.remove('hidden');
+    cameraState.yaw = charState.yaw + Math.PI; // caméra derrière le personnage
+    cameraState.resetAccum = true;
+  }
+  accum.reset = true;
+  resizeUI();
+}
+
+function resizeUI() {
+  // rien de spécial : la mise en page est en CSS
+}
+
+// ------------------------------------------------------------------ Toasts
+let toastTimer = null;
+function toast(msg) {
+  if (!ui.toast) return;
+  ui.toast.textContent = msg;
+  ui.toast.classList.add('show');
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => ui.toast.classList.remove('show'), 2600);
+}
+
+// ------------------------------------------------------------------ Palette et panneau éditeur
+function buildPalette() {
+  ui.palette.innerHTML = '';
+  for (const [type, info] of Object.entries(ITEM_TYPES)) {
+    const b = document.createElement('button');
+    b.className = 'pal-btn';
+    b.type = 'button';
+    b.innerHTML = '<span class="pal-emoji">' + info.emoji + '</span><span>' + info.label + '</span>';
+    b.addEventListener('click', () => addNewItem(type));
+    ui.palette.appendChild(b);
+  }
+}
+
+function fillEffectsList() {
+  const list = [
+    ['1. Bruit procédural', 'terrain déformé à plusieurs échelles (collines, rochers, bosses)'],
+    ['2. Cartes de relief', 'normal maps sur la roche, les troncs, la pierre et les toits'],
+    ['3. Rugosité', 'armure chrome lisse, vitraux vernis, pierre et bois mats'],
+    ['4. Occlusion ambiante', 'AO précalculée dans les textures, ombres de contact sous le personnage'],
+    ['5. Ciel HDRI', 'ciel de fin de journée généré, lumière et reflets par PMREM'],
+    ['6. Ombres douces', 'soleil bas, ombres longues filtrées (PCF doux)'],
+    ['7. Réflexion planaire', 'la lagune rend la scène une 2e fois, reflet déformé par les vagues'],
+    ['8. Translucidité', 'les vitraux s\'illuminent à contre-jour et laissent passer la lumière'],
+    ['9. Particules', 'poussière et feuilles à chaque pas, plus fort en accélérant'],
+    ['10. Lumière volumétrique', 'faisceaux des phares et rayons du soleil à travers les vitraux'],
+    ['11. Flou de mouvement', 'accumulation d\'images : le personnage reste net, les bords filent'],
+    ['12. Étalonnage', 'ombres froides, lumières chaudes, halo et vignette']
+  ];
+  ui.effects.innerHTML = list.map(([a, b]) => '<li><b>' + a + '</b><span>' + b + '</span></li>').join('');
+}
+
+function bindUI() {
+  ui.btnMode.addEventListener('click', () => setMode(mode === 'play' ? 'editor' : 'play'));
+  ui.selQuality.addEventListener('change', () => {
+    qualityMode = ui.selQuality.value;
+    try { localStorage.setItem(QUALITY_KEY, qualityMode); } catch (e) {}
+    Q = QUALITIES[qualityMode === 'auto' ? detectQuality() : qualityMode];
+    applyQuality(false);
+    toast('Qualité : ' + (qualityMode === 'auto' ? 'Auto → ' : '') + Q.label);
+  });
+  ui.btnHelp.addEventListener('click', () => ui.help.classList.toggle('hidden'));
+  ui.btnHelpClose.addEventListener('click', () => ui.help.classList.add('hidden'));
+  ui.help.addEventListener('click', (e) => { if (e.target === ui.help) ui.help.classList.add('hidden'); });
+  ui.btnDel.addEventListener('click', deleteSelected);
+  ui.btnDesel.addEventListener('click', () => selectItem(null));
+  ui.btnReset.addEventListener('click', resetMap);
+  ui.btnSave.addEventListener('click', () => { saveNow(); toast('Carte sauvegardée sur ce téléphone.'); });
+  ui.btnCenter.addEventListener('click', () => {
+    const entry = items.find(e => e.id === selectedId);
+    if (entry) {
+      cameraState.focus.set(entry.x, terrainHeight(entry.x, entry.z), entry.z);
+      cameraState.dist = clamp(ITEM_TYPES[entry.type].radius * entry.scale * 0.9 + 4.2, 5, 16) / 1.45;
+    }
+  });
+  for (const s of [ui.sRot, ui.sHeight, ui.sScale]) s.addEventListener('input', applyPanelToEntry);
+
+  // Joystick tactile
+  let joyId = null;
+  const rectOf = () => ui.joy.getBoundingClientRect();
+  const moveJoy = (e) => {
+    const r = rectOf();
+    let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+    const max = r.width * 0.36;
+    const d = Math.hypot(dx, dy);
+    if (d > max) { dx = dx / d * max; dy = dy / d * max; }
+    ui.joyKnob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
+    input.right = dx / max; input.fwd = -dy / max;
+    input.joy = true;
+  };
+  ui.joy.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    joyId = e.pointerId;
+    try { ui.joy.setPointerCapture(e.pointerId); } catch (err) {}
+    moveJoy(e);
+  });
+  ui.joy.addEventListener('pointermove', (e) => { if (e.pointerId === joyId) { e.preventDefault(); moveJoy(e); } });
+  const endJoy = (e) => {
+    if (e.pointerId !== joyId) return;
+    joyId = null; input.fwd = 0; input.right = 0; input.joy = false;
+    ui.joyKnob.style.transform = 'translate(0px,0px)';
+  };
+  ui.joy.addEventListener('pointerup', endJoy);
+  ui.joy.addEventListener('pointercancel', endJoy);
+  ui.joy.addEventListener('lostpointercapture', endJoy);
+  ui.palette.addEventListener('pointerdown', (e) => e.stopPropagation());
+  for (const id of ['hud', 'editor-ui', 'help']) {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('pointerdown', (e) => e.stopPropagation());
+  }
+}
+
+function bindKeys() {
+  window.addEventListener('keydown', (e) => {
+    input.keys[e.code] = true;
+    if (e.code === 'KeyE' && !e.repeat) setMode(mode === 'play' ? 'editor' : 'play');
+    if (e.code === 'Escape') selectItem(null);
+    if ((e.code === 'Delete' || e.code === 'Backspace') && mode === 'editor' && selectedId) deleteSelected();
+  });
+  window.addEventListener('keyup', (e) => { input.keys[e.code] = false; });
+}
+
+// ------------------------------------------------------------------ Pointeurs : caméra, sélection et glisser au doigt
+function bindPointer() {
+  const pointers = new Map();
+  let drag = null;         // { kind: 'orbit' | 'item', ... }
+  let pinchDist = 0;
+
+  const pos = (e) => ({ x: e.clientX, y: e.clientY });
+
+  canvas.addEventListener('pointerdown', (e) => {
+    canvas.setPointerCapture && canvas.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, pos(e));
+    if (pointers.size === 1) {
+      if (mode === 'editor') {
+        const hit = pickItem(e.clientX, e.clientY);
+        if (hit) {
+          drag = { kind: 'item', id: hit.entry.id, sx: e.clientX, sy: e.clientY, moved: false, offsetX: 0, offsetZ: 0, pid: e.pointerId };
+        } else {
+          drag = { kind: 'orbit', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, pid: e.pointerId, moved: false };
+        }
+      } else {
+        drag = { kind: 'orbit', sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, pid: e.pointerId, moved: false };
+      }
+    } else if (pointers.size === 2) {
+      // pincement : zoom caméra
+      const pts = [...pointers.values()];
